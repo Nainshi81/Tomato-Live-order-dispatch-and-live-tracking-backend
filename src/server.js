@@ -6,6 +6,8 @@ import swaggerUi from '@fastify/swagger-ui';
 import { pool, redis, tx, lockOrder, release, publish, migrate, ApiError } from './db.js';
 import { enqueue, accept, saveLocation, startWorker } from './dispatch.js';
 import { initSupport, registerSupport } from './support.js';
+import { initAuth, registerAuth } from './auth.js';
+
 
 if (!process.env.JWT_SECRET) throw new Error('Set JWT_SECRET');
 const app = Fastify({ logger: true });
@@ -239,4 +241,6 @@ await migrate();
 await initSupport();
 registerSupport(app, auth);
 await startWorker();
+await initAuth();
+registerAuth(app);
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });
