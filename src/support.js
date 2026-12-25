@@ -64,7 +64,7 @@ async function gemini(contents, mode) {
         toolConfig: { functionCallingConfig: { mode } },
       }),
     });
-  if (!res.ok) throw new Error(`Gemini ${res.status}`);
+  if (!res.ok) throw new Error(`Gemini ${res.status} ${(await res.text()).slice(0, 300)}`);
   return (await res.json()).candidates[0].content;
 }
 
