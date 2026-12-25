@@ -37,10 +37,13 @@ async function finish(orderId, r) {
 
 async function riderLoop(r) {
   let lastPing = 0;
+  const pos = { ...near };
   while (running) {
     if (Date.now() - lastPing > 5000) {
       lastPing = Date.now();
-      await call(`/api/riders/${r.id}/location`, r.token, near);
+      pos.lat += (Math.random() - 0.5) * 0.001; // about 50 m
+      pos.lng += (Math.random() - 0.5) * 0.001;
+      await call(`/api/riders/${r.id}/location`, r.token, pos);
     }
     const res = await call(`/api/riders/${r.id}/offers`, r.token);
     for (const o of res?.offers ?? []) {

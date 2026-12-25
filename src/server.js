@@ -7,16 +7,12 @@ import { pool, redis, tx, lockOrder, release, publish, migrate, ApiError } from 
 import { enqueue, accept, saveLocation, startWorker } from './dispatch.js';
 import { initSupport, registerSupport } from './support.js';
 import { initAuth, registerAuth } from './auth.js';
-
+import { registerExtras } from './extras.js';
 
 if (!process.env.JWT_SECRET) throw new Error('Set JWT_SECRET');
 const app = Fastify({ logger: true });
 await app.register(jwt, { secret: process.env.JWT_SECRET });
-await app.register(swagger, {
-  openapi: {
-    info: { title: 'Tomato', version: '1.0.0' }
-  }
-});
+await app.register(swagger, { openapi: { info: { title: 'Tomato', version: '1.0.0' } } });
 await app.register(swaggerUi, { routePrefix: '/docs' });
 
 app.setErrorHandler((e, req, reply) => {
@@ -244,7 +240,8 @@ app.post('/api/payments/webhook', async (req) => {
 await migrate();
 await initSupport();
 registerSupport(app, auth);
-await startWorker();
 await initAuth();
 registerAuth(app);
+registerExtras(app);
+await startWorker();
 await app.listen({ port: Number(process.env.PORT ?? 3000), host: '0.0.0.0' });

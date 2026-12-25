@@ -39,4 +39,4 @@ Delay reasons come from fixed time rules. If the model fails or mentions a wrong
 status, a plain answer built from the database is returned.
 
 ## Next
-Race tests in CI, event-driven tracking, batching by route, rate limiting.
+Race tests in CI, event-driven tracking, batching by route.
