@@ -12,8 +12,16 @@ import { initAuth, registerAuth } from './auth.js';
 if (!process.env.JWT_SECRET) throw new Error('Set JWT_SECRET');
 const app = Fastify({ logger: true });
 await app.register(jwt, { secret: process.env.JWT_SECRET });
-await app.register(swagger, { openapi: { info: { title: 'Tomato', version: '1.0.0' } } });
-await app.register(swaggerUi, { routePrefix: '/docs' });
+await app.register(swagger, {
+  openapi: {
+    openapi: '3.0.3',
+    info: {
+      title: 'Tomato Live API',
+      description: 'Order Dispatch and Live Tracking Backend',
+      version: '1.0.0'
+    }
+  }
+});await app.register(swaggerUi, { routePrefix: '/docs' });
 
 app.setErrorHandler((e, req, reply) => {
   const status = e.statusCode ?? 500;
