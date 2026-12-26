@@ -60,5 +60,6 @@ export const migrate = () => pool.query(`
     id text PRIMARY KEY, order_id text NOT NULL, rider_id text NOT NULL,
     status text NOT NULL DEFAULT 'PENDING', expires_at timestamptz NOT NULL);
   CREATE UNIQUE INDEX IF NOT EXISTS one_pending ON offers(order_id) WHERE status='PENDING';
+  CREATE INDEX IF NOT EXISTS offers_order ON offers(order_id);
   CREATE TABLE IF NOT EXISTS payment_events (id text PRIMARY KEY);
 `);

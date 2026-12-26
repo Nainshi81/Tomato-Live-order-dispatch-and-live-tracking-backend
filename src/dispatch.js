@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { Worker } from 'bullmq';
 import { pool, redis, queue, tx, lockOrder, release, publish, ApiError } from './db.js';
 
-export const enqueue = (orderId, opts = {}) => queue.add('dispatch', { orderId }, { jobId: orderId, ...opts });
+// new orders have no priority number, so they run before retries
+export const enqueue = (orderId, opts = {}) =>
+  queue.add('dispatch', { orderId }, { jobId: orderId, ...opts });
 
 export async function saveLocation(riderId, lat, lng) {
   await redis.multi()
@@ -26,10 +28,15 @@ async function dispatch(orderId) {
       "SELECT rider_id FROM offers WHERE order_id=$1 AND expires_at > now() - interval '90 seconds'",
       [orderId]);
     const skip = new Set(tried.rows.map((x) => x.rider_id));
-    for (const riderId of near) {
-      if (skip.has(riderId)) continue;
-      const seen = await redis.zscore('seen', riderId);
-      if (!seen || Date.now() - Number(seen) > 60_000) continue;
+    // one Redis call and one query, instead of one per rider
+    const ids = near.filter((id) => !skip.has(id));
+    if (!ids.length) return;
+    const seen = await redis.zmscore('seen', ...ids);
+    const online = ids.filter((_, i) => seen[i] && Date.now() - Number(seen[i]) <= 60_000);
+    const free = await c.query(
+      `SELECT id FROM users WHERE id = ANY($1::text[]) AND load < capacity
+       ORDER BY array_position($1::text[], id) LIMIT 5`, [online]);
+    for (const { id: riderId } of free.rows) {
       // atomic capacity reservation
       const got = await c.query(
         'UPDATE users SET load = load + 1 WHERE id=$1 AND load < capacity', [riderId]);
@@ -73,16 +80,16 @@ async function sweep() {
     });
   }
   const stale = await redis.zrangebyscore('seen', 0, Date.now() - 60_000);
- const waiting = await pool.query(
-  `SELECT id FROM orders o WHERE status='READY' AND rider_id IS NULL
-   AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')`);
-
-  await Promise.all( waiting.rows.map((o) => enqueue(o.id, { priority: 10 })));
+  if (stale.length) await redis.zrem('riders', ...stale);
+  const waiting = await pool.query(
+    `SELECT id FROM orders o WHERE status='READY' AND rider_id IS NULL
+     AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')`);
+  await Promise.all(waiting.rows.map((o) => enqueue(o.id, { priority: 10 })));
 }
 
 export async function startWorker() {
   await queue.upsertJobScheduler('sweep', { every: 1000 }, { name: 'sweep' });
   new Worker('dispatch', (job) => (job.name === 'sweep' ? sweep() : dispatch(job.data.orderId)),
-    { connection: redis, concurrency: 5 })
+    { connection: redis, concurrency: 7 })
     .on('failed', (_job, err) => console.error(err));
 }
