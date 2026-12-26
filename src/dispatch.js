@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Worker } from 'bullmq';
 import { pool, redis, queue, tx, lockOrder, release, publish, ApiError } from './db.js';
 
-export const enqueue = (orderId) => queue.add('dispatch', { orderId }, { jobId: orderId });
+export const enqueue = (orderId, opts = {}) => queue.add('dispatch', { orderId }, { jobId: orderId, ...opts });
 
 export async function saveLocation(riderId, lat, lng) {
   await redis.multi()
@@ -73,10 +73,11 @@ async function sweep() {
     });
   }
   const stale = await redis.zrangebyscore('seen', 0, Date.now() - 60_000);
-  if (stale.length) await redis.zrem('riders', ...stale);
-  const waiting = await pool.query(
-    "SELECT id FROM orders WHERE status='READY' AND rider_id IS NULL");
-  await Promise.all(waiting.rows.map((o) => enqueue(o.id)));
+ const waiting = await pool.query(
+  `SELECT id FROM orders o WHERE status='READY' AND rider_id IS NULL
+   AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')`);
+
+  await Promise.all( waiting.rows.map((o) => enqueue(o.id, { priority: 10 })));
 }
 
 export async function startWorker() {
