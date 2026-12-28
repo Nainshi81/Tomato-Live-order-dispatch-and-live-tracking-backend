@@ -1,0 +1,37 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: dev
+          POSTGRES_DB: tomato
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+    env:
+      JWT_SECRET: ci-only-secret
+      ENABLE_EVAL: 'true'
+      WEBHOOK_SECRET: whsec_aiopen_r2_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install
+      - name: Start server and run tests
+        run: |
+          npm start > server.log 2>&1 &
+          curl --retry 30 --retry-delay 1 --retry-connrefused -sf http://localhost:3000/docs/json > /dev/null
+          node --test test-rules.mjs
+      - name: Show server log on failure
+        if: failure()
+        run: cat server.log
