@@ -14,25 +14,31 @@ export async function saveLocation(riderId, lat, lng) {
 }
 
 async function dispatch(orderId) {
+  // Redis is read before the transaction, so the order row stays locked for less time
+  const { rows: [r] } = await pool.query(
+    `SELECT u.lat, u.lng FROM orders o JOIN users u ON u.id = o.restaurant_id
+     WHERE o.id=$1 AND o.status='READY' AND o.rider_id IS NULL`, [orderId]);
+  if (!r) return;
+  const near = await redis.geosearch('riders', 'FROMLONLAT', r.lng, r.lat,
+    'BYRADIUS', 5, 'km', 'ASC');
+  if (!near.length) return;
+  const seen = await redis.zmscore('seen', ...near);
+  const live = near.filter((_, i) => seen[i] && Date.now() - Number(seen[i]) <= 60_000);
+  if (!live.length) return;
+
   await tx(async (c) => {
+    // check again under the lock: the order may have changed meanwhile
     const o = await lockOrder(c, orderId);
     if (o.status !== 'READY' || o.rider_id) return;
     const pending = await c.query(
       "SELECT 1 FROM offers WHERE order_id=$1 AND status='PENDING'", [orderId]);
     if (pending.rowCount) return;
-    const { rows: [r] } = await c.query('SELECT lat,lng FROM users WHERE id=$1', [o.restaurant_id]);
-    const near = await redis.geosearch('riders', 'FROMLONLAT', r.lng, r.lat,
-      'BYRADIUS', 5, 'km', 'ASC');
     // skip riders who were offered this order in the last 2 minutes
     const tried = await c.query(
       "SELECT rider_id FROM offers WHERE order_id=$1 AND expires_at > now() - interval '90 seconds'",
       [orderId]);
     const skip = new Set(tried.rows.map((x) => x.rider_id));
-    // one Redis call and one query, instead of one per rider
-    const ids = near.filter((id) => !skip.has(id));
-    if (!ids.length) return;
-    const seen = await redis.zmscore('seen', ...ids);
-    const online = ids.filter((_, i) => seen[i] && Date.now() - Number(seen[i]) <= 60_000);
+    const online = live.filter((id) => !skip.has(id));
     const free = await c.query(
       `SELECT id FROM users WHERE id = ANY($1::text[]) AND load < capacity
        ORDER BY array_position($1::text[], id) LIMIT 5`, [online]);
